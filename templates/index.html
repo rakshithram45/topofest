@@ -1,0 +1,2322 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TopoFest — The Circular Plan Scheduler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background-color: #060608;
+      color: #ffffff;
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* ============================================================
+       OBSIDIAN BACKDROP + TOP-RIGHTMOST WHITE LIGHT & VOLUMETRIC RAYS
+       ============================================================ */
+    .arc-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 52% 46% at 94% 4%, rgba(255, 255, 255, 0.16) 0%, rgba(210, 210, 220, 0.05) 36%, rgba(6, 6, 8, 0) 70%),
+        linear-gradient(135deg, #060608 0%, #09090c 55%, #111115 100%);
+      pointer-events: none;
+    }
+
+    .top-right-corner-light {
+      position: absolute;
+      top: -95px;
+      right: -95px;
+      width: 460px;
+      height: 460px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle at 72% 28%,
+        rgba(255, 255, 255, 0.44) 0%,
+        rgba(248, 248, 255, 0.22) 24%,
+        rgba(220, 220, 232, 0.07) 52%,
+        rgba(0, 0, 0, 0) 76%
+      );
+      filter: blur(36px);
+      animation: cornerLightBreath 12s ease-in-out infinite alternate;
+    }
+
+    @keyframes cornerLightBreath {
+      0%   { transform: scale(0.98); opacity: 0.82; }
+      100% { transform: scale(1.03); opacity: 0.98; }
+    }
+
+    .volumetric-beams {
+      position: absolute;
+      top: -32%;
+      right: -14%;
+      width: 92vw;
+      height: 155vh;
+      transform: rotate(36deg);
+      transform-origin: top right;
+      pointer-events: none;
+    }
+
+    .beam {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.30) 0%,
+        rgba(240, 240, 245, 0.14) 36%,
+        rgba(180, 180, 190, 0.03) 68%,
+        rgba(0, 0, 0, 0) 100%
+      );
+      animation: beamDrift 16s ease-in-out infinite alternate;
+    }
+
+    .beam-1 { right: 5%;  width: 190px; filter: blur(58px); opacity: 0.52; animation-duration: 18s; }
+    .beam-2 { right: 19%; width: 42px;  filter: blur(22px); opacity: 0.46; animation-duration: 14s; animation-delay: -2s; }
+    .beam-3 { right: 26%; width: 120px; filter: blur(46px); opacity: 0.38; animation-duration: 19s; animation-delay: -4s; }
+    .beam-4 { right: 39%; width: 16px;  filter: blur(14px); opacity: 0.42; animation-duration: 13s; animation-delay: -1s; }
+    .beam-5 { right: 47%; width: 150px; filter: blur(65px); opacity: 0.26; animation-duration: 20s; animation-delay: -5s; }
+
+    .beam-shadow {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      background: linear-gradient(180deg, rgba(5, 5, 7, 0.85) 0%, rgba(5, 5, 7, 0.35) 60%, rgba(5, 5, 7, 0) 100%);
+      filter: blur(34px);
+    }
+
+    .shadow-1 { right: 15%; width: 64px; }
+    .shadow-2 { right: 34%; width: 78px; }
+
+    @keyframes beamDrift {
+      0%   { transform: translateX(-8px) scaleX(0.98); opacity: 0.34; }
+      100% { transform: translateX(10px) scaleX(1.03); opacity: 0.50; }
+    }
+
+    .right-white-bloom {
+      position: absolute;
+      top: -130px;
+      right: -90px;
+      width: 680px;
+      height: 620px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle at 68% 28%,
+        rgba(255, 255, 255, 0.28) 0%,
+        rgba(235, 235, 242, 0.13) 34%,
+        rgba(255, 255, 255, 0.03) 58%,
+        rgba(0, 0, 0, 0) 76%
+      );
+      filter: blur(56px);
+      animation: bloomBreathe 13s ease-in-out infinite alternate;
+    }
+
+    @keyframes bloomBreathe {
+      0%   { transform: scale(0.98) translate(0, 0);      opacity: 0.78; }
+      100% { transform: scale(1.04) translate(-10px, 8px); opacity: 0.96; }
+    }
+
+    #cursorFollow {
+      position: fixed;
+      width: 520px;
+      height: 520px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, rgba(160, 160, 175, 0.04) 36%, rgba(0, 0, 0, 0) 70%);
+      filter: blur(50px);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 1;
+      will-change: left, top;
+    }
+
+    /* ============================================================
+       ELECTRIC LOGO STYLES
+       ============================================================ */
+    .nav-logo-glow {
+      filter: drop-shadow(0 0 6px rgba(173, 109, 255, 0.85)) drop-shadow(0 0 12px rgba(236, 199, 255, 0.35));
+    }
+
+    .electric-logo-stage {
+      position: relative;
+      width: 270px;
+      height: 155px;
+      cursor: crosshair;
+    }
+
+    /* ============================================================
+       STAR BORDER EFFECT
+       ============================================================ */
+    [data-star-border] {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px !important;
+      background: rgba(10, 10, 14, 0.84);
+      border: none !important;
+      color: #ffffff;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      overflow: visible;
+      cursor: pointer;
+      isolation: isolate;
+      transition: background-color 0.22s ease, transform 0.2s ease, box-shadow 0.25s ease;
+    }
+
+    [data-star-border]:hover {
+      background: rgba(18, 18, 24, 0.94);
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.09);
+      transform: translateY(-1px);
+    }
+
+    [data-star-border]:active {
+      transform: translateY(0) scale(0.985);
+    }
+
+    .sb-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 2;
+    }
+
+    .sb-base-rect {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.14);
+      stroke-width: 1;
+    }
+
+    .sb-trail-rect {
+      fill: none;
+      stroke: #ffffff;
+      stroke-width: 1;
+      stroke-linecap: round;
+      opacity: 0.48;
+      filter: drop-shadow(0 0 3px #ffffff);
+    }
+
+    .sb-star-rect {
+      fill: none;
+      stroke: #ffffff;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      opacity: 1;
+      filter:
+        drop-shadow(0 0 2.5px #ffffff)
+        drop-shadow(0 0 7px #ffffff);
+    }
+
+    .sb-pulse-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 12px;
+      border: 1px solid #ffffff;
+      pointer-events: none;
+      z-index: 1;
+      animation: sbClickPulse 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes sbClickPulse {
+      0% {
+        transform: scale(1);
+        opacity: 0.75;
+        box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+      }
+      100% {
+        transform: scale(1.08, 1.24);
+        opacity: 0;
+        box-shadow: 0 0 0 rgba(255, 255, 255, 0);
+      }
+    }
+
+    /* ============================================================
+       MAGIC BENTO GRID
+       ============================================================ */
+    .magic-bento-section { position: relative; }
+
+    .magic-bento-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-auto-rows: 200px;
+      gap: 12px;
+    }
+
+    .bento-span-2 { grid-column: span 2 / span 2; }
+    .bento-row-2  { grid-row: span 2 / span 2; }
+
+    @media (max-width: 1024px) {
+      .magic-bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento-span-2 { grid-column: span 2 / span 2; }
+      .bento-row-2  { grid-row: span 1 / span 1; }
+    }
+
+    @media (max-width: 640px) {
+      .magic-bento-grid {
+        grid-template-columns: 1fr;
+        grid-auto-rows: 185px;
+      }
+      .bento-span-2, .bento-row-2 {
+        grid-column: span 1 / span 1;
+        grid-row: span 1 / span 1;
+      }
+    }
+
+    .magic-bento-card {
+      --glow-x: 50%;
+      --glow-y: 50%;
+      --glow-intensity: 0;
+      --glow-radius: 300px;
+      --bento-accent: 173, 109, 255;
+
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 22px 24px;
+      border-radius: 20px;
+      background: rgba(11, 11, 15, 0.82);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+      text-align: left;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .magic-bento-card:hover { background: rgba(16, 16, 22, 0.90); }
+
+    .magic-bento-card.bento-active {
+      border-color: rgba(236, 199, 255, 0.55);
+      box-shadow: 0 0 34px rgba(173, 109, 255, 0.16);
+    }
+
+    .magic-bento-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        var(--glow-radius) circle at var(--glow-x) var(--glow-y),
+        rgba(var(--bento-accent), calc(var(--glow-intensity) * 0.14)) 0%,
+        rgba(236, 199, 255, calc(var(--glow-intensity) * 0.04)) 40%,
+        transparent 70%
+      );
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .magic-bento-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      padding: 1.5px;
+      border-radius: inherit;
+      background: radial-gradient(
+        var(--glow-radius) circle at var(--glow-x) var(--glow-y),
+        rgba(236, 199, 255, calc(var(--glow-intensity) * 0.95)) 0%,
+        rgba(var(--bento-accent), calc(var(--glow-intensity) * 0.65)) 28%,
+        transparent 62%
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .bento-content {
+      position: relative;
+      z-index: 3;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .bento-auto-hide-title {
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bento-auto-hide-desc {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .magic-bento-card.bento-intro-hidden {
+      opacity: 0;
+      transform: translateY(22px) scale(0.985);
+    }
+
+    .magic-bento-card.bento-intro-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      transition:
+        opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 0.25s ease,
+        border-color 0.25s ease,
+        box-shadow 0.25s ease;
+    }
+
+    .magic-bento-spotlight {
+      position: fixed;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(
+        circle,
+        rgba(173, 109, 255, 0.14) 0%,
+        rgba(173, 109, 255, 0.06) 28%,
+        rgba(236, 199, 255, 0.02) 50%,
+        transparent 70%
+      );
+      z-index: 5;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      mix-blend-mode: screen;
+    }
+
+    .bento-ripple {
+      position: absolute;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(236, 199, 255, 0.42) 0%,
+        rgba(173, 109, 255, 0.22) 38%,
+        transparent 72%
+      );
+      transform: translate(-50%, -50%) scale(0);
+      pointer-events: none;
+      z-index: 4;
+      animation: bentoRippleExpand 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes bentoRippleExpand {
+      0%   { transform: translate(-50%, -50%) scale(0); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+    }
+
+    /* ============================================================
+       GLASS DRAWERS, OFFLINE RING FALLBACK & SIMULATION
+       ============================================================ */
+    .arc-glass {
+      background: rgba(12, 12, 15, 0.74);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .css-torus-fallback {
+      width: 400px;
+      height: 400px;
+      border-radius: 50%;
+      border: 18px solid rgba(210, 210, 220, 0.14);
+      box-shadow:
+        inset 12px -12px 34px rgba(255, 255, 255, 0.45),
+        0 0 70px rgba(255, 255, 255, 0.16);
+      transform: translateX(70px) rotateX(64deg) rotateY(-28deg) rotateZ(-22deg);
+    }
+
+    .active-sim-chip {
+      transform: scale(1.08);
+      background-color: #ffffff !important;
+      color: #09090b !important;
+      border-color: #ffffff !important;
+      box-shadow: 0 0 18px rgba(255, 255, 255, 0.55);
+    }
+
+    .active-sim-row { background-color: rgba(255, 255, 255, 0.10) !important; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #060608; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen relative selection:bg-white selection:text-black">
+
+  <!-- AMBIENT BACKDROP WITH TOP-RIGHTMOST WHITE LIGHT & VOLUMETRIC EFFECT -->
+  <div class="arc-bg" aria-hidden="true">
+    <div class="top-right-corner-light"></div>
+    <div class="right-white-bloom"></div>
+    <div class="volumetric-beams">
+      <div class="beam beam-1"></div>
+      <div class="beam-shadow shadow-1"></div>
+      <div class="beam beam-2"></div>
+      <div class="beam beam-3"></div>
+      <div class="beam-shadow shadow-2"></div>
+      <div class="beam beam-4"></div>
+      <div class="beam beam-5"></div>
+    </div>
+  </div>
+  <div id="cursorFollow" aria-hidden="true"></div>
+
+  <!-- MINIMAL TOP NAVBAR -->
+  <nav class="relative z-20 w-full max-w-[1440px] mx-auto px-6 sm:px-12 pt-7 pb-4">
+    <div class="flex items-center justify-between">
+      <a href="#top" class="flex items-center gap-3 group">
+        <svg viewBox="0 0 220 140" class="w-10 h-7 nav-logo-glow transition-transform duration-300 group-hover:scale-105" fill="none">
+          <path d="M 155 24 A 56 56 0 1 0 164 88" stroke="#ecc7ff" stroke-width="5" stroke-linecap="round"/>
+          <path d="M 152 77 L 166 88 L 154 99" stroke="#ecc7ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 68 48 L 106 48 M 87 48 L 87 96" stroke="#ecc7ff" stroke-width="6" stroke-linecap="round"/>
+          <path d="M 118 96 L 118 48 L 148 48 M 118 72 L 141 72" stroke="#ecc7ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="155" cy="24" r="6" stroke="#ecc7ff" stroke-width="4.5"/>
+          <circle cx="87" cy="96" r="5" stroke="#ecc7ff" stroke-width="4.5"/>
+          <circle cx="148" cy="48" r="5" stroke="#ecc7ff" stroke-width="4.5"/>
+        </svg>
+        <span class="text-xs font-semibold tracking-[0.22em] uppercase text-zinc-100">TopoFest</span>
+      </a>
+
+      <span class="hidden sm:inline-block text-[11px] font-mono tracking-[0.2em] uppercase text-zinc-500">
+        1BCS305 • Circular Plan Engine
+      </span>
+    </div>
+    <div class="mt-5 h-px w-full bg-gradient-to-r from-transparent via-white/20 to-transparent"></div>
+  </nav>
+
+  <!-- CINEMATIC HERO WITH ELECTRIC LOGO + SMOOTH 3D RING -->
+  <section id="top" class="relative z-10 w-full max-w-[1440px] mx-auto px-6 sm:px-12 min-h-[82vh] flex items-center overflow-hidden">
+    <div id="torusMount" class="absolute inset-0 pointer-events-none"></div>
+
+    <div class="relative z-10 py-10 max-w-2xl">
+      <div class="electric-logo-stage -ml-5 mb-2" title="Move cursor across logo to interact">
+        <canvas id="electricLogoCanvas" class="w-full h-full block"></canvas>
+      </div>
+
+      <p class="text-xs font-mono uppercase tracking-[0.26em] text-zinc-400 mb-3">
+        Two-Level Topological Sort • O(V + E)
+      </p>
+      <h1 class="text-5xl sm:text-7xl font-medium tracking-tight text-white leading-[1.04]">
+        THE FESTIVAL<br />ARC.
+      </h1>
+      <p class="text-base sm:text-xl font-light text-[#eae0e0]/90 leading-relaxed mt-5 max-w-xl">
+        Engineered beyond circular dependencies.<br />
+        Every prerequisite respected. Every department finished in one uninterrupted block.
+      </p>
+
+      <div class="mt-8 flex flex-wrap items-center gap-4">
+        <a href="#scheduler" data-star-border class="px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.14em] gap-3">
+          <span>Open Scheduler</span>
+          <span>↓</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAGIC BENTO SCHEDULER WORKSPACE -->
+  <main id="scheduler" class="relative z-10 w-full max-w-6xl mx-auto px-6 pt-10 pb-24 space-y-7">
+
+    <section class="magic-bento-section">
+      <div id="magicBentoGrid" class="magic-bento-grid">
+
+        <!-- Tile 1 (Span 2): Tasks & Departments -->
+        <button id="card-tasks" type="button" onclick="togglePanel('tasks')" class="magic-bento-card bento-span-2">
+          <div class="bento-content">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono tracking-[0.18em] text-zinc-400">01 / TASKS</span>
+              <span id="cardTaskCount" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300">
+                0 tasks • 0 depts
+              </span>
+            </div>
+            <div>
+              <h2 class="bento-auto-hide-title text-lg font-semibold text-white tracking-tight">Tasks &amp; Departments</h2>
+              <p class="bento-auto-hide-desc text-xs sm:text-sm font-light text-zinc-400 mt-1.5">
+                Assign Task IDs, optional names, and department memberships. Click to open Form or Bulk editor.
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Tile 2 (Span 1): Prerequisites -->
+        <button id="card-deps" type="button" onclick="togglePanel('deps')" class="magic-bento-card">
+          <div class="bento-content">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono tracking-[0.18em] text-zinc-400">02 / ORDER</span>
+              <span id="cardDepCount" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300">
+                0 rules
+              </span>
+            </div>
+            <div>
+              <h2 class="bento-auto-hide-title text-base font-semibold text-white tracking-tight">Prerequisites</h2>
+              <p class="bento-auto-hide-desc text-xs font-light text-zinc-400 mt-1.5">
+                Link within-team and cross-team dependencies.
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Tile 3 (Row-Span 2): Schedule Verification -->
+        <button id="card-solve" type="button" onclick="triggerSolveAndScroll()" class="magic-bento-card bento-row-2">
+          <div class="bento-content">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono tracking-[0.18em] text-zinc-400">03 / ENGINE</span>
+              <span id="cardStatusPill" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300">
+                READY
+              </span>
+            </div>
+
+            <div class="my-auto py-4">
+              <div class="text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-500">Solve Latency</div>
+              <div id="bentoLatency" class="text-4xl font-semibold font-mono text-white tracking-tight mt-1">-- ms</div>
+              <div class="text-[11px] font-mono text-[#ecc7ff]/80 mt-2">Kahn's Queue • O(V + E)</div>
+            </div>
+
+            <div>
+              <h2 class="bento-auto-hide-title text-base font-semibold text-white tracking-tight">Compute &amp; Verify</h2>
+              <p class="bento-auto-hide-desc text-xs font-light text-zinc-400 mt-1">
+                Syncs your plan and jumps to Live Simulation to verify output.
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Tile 4 (Span 1): Live Simulation -->
+        <button id="card-sim" type="button" onclick="simulateSchedule()" class="magic-bento-card">
+          <div class="bento-content">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono tracking-[0.18em] text-zinc-400">04 / PLAY</span>
+              <span id="bentoSimLabel" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/10 text-white">
+                ▶ Play Order
+              </span>
+            </div>
+            <div>
+              <h2 class="bento-auto-hide-title text-base font-semibold text-white tracking-tight">Live Simulation</h2>
+              <p class="bento-auto-hide-desc text-xs font-light text-zinc-400 mt-1.5">
+                Click to reveal output &amp; run step-by-step playback (or open 404 tab if impossible).
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Tile 5 (Span 2): Block Sequence Preview -->
+        <button id="card-flow" type="button" onclick="scrollToResults()" class="magic-bento-card bento-span-2">
+          <div class="bento-content">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono tracking-[0.18em] text-zinc-400">05 / BLOCK SEQUENCE</span>
+              <span class="text-[11px] font-mono text-zinc-500">Jump to Table ↓</span>
+            </div>
+            <div>
+              <h2 class="bento-auto-hide-title text-base font-semibold text-white tracking-tight">Uninterrupted Department Flow</h2>
+              <p id="bentoFlowPreview" class="bento-auto-hide-desc text-xs font-mono text-[#ecc7ff]/90 mt-2">
+                Click Live Simulation to verify and reveal the schedule.
+              </p>
+            </div>
+          </div>
+        </button>
+
+      </div>
+    </section>
+
+    <!-- EXPANDABLE DRAWER 1: TASKS & DEPARTMENTS -->
+    <section id="panel-tasks" class="hidden arc-glass rounded-2xl p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div>
+          <h3 class="text-sm font-semibold text-white tracking-wide">Tasks, IDs &amp; Departments</h3>
+          <p class="text-xs font-light text-zinc-400 mt-0.5">Leave Department blank to treat an independent task as a 1-task department.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="flex rounded-lg bg-black/70 p-0.5 border border-white/15 text-xs font-medium">
+            <button id="btnTaskFormMode" onclick="setTaskMode('form')" class="px-3 py-1 rounded-md bg-white text-black font-semibold">Form</button>
+            <button id="btnTaskBulkMode" onclick="setTaskMode('bulk')" class="px-3 py-1 rounded-md text-zinc-400 hover:text-white">Bulk</button>
+          </div>
+          <button onclick="togglePanel('tasks')" class="px-2.5 py-1.5 rounded-lg border border-white/10 text-xs text-zinc-400 hover:text-white hover:border-white/30">Close</button>
+        </div>
+      </div>
+
+      <div id="taskFormView" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Task ID *</label>
+            <input id="inputTaskId" type="text" placeholder="e.g. S1" onkeydown="if(event.key==='Enter') addTaskFromForm()"
+              class="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-white/50" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Task Name (Optional)</label>
+            <input id="inputTaskName" type="text" placeholder="e.g. Setup Speakers" onkeydown="if(event.key==='Enter') addTaskFromForm()"
+              class="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-white/50" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Department</label>
+            <input id="inputDept" type="text" list="deptSuggestions" placeholder="e.g. Sound" onkeydown="if(event.key==='Enter') addTaskFromForm()"
+              class="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-white/50" />
+            <datalist id="deptSuggestions"></datalist>
+          </div>
+          <div class="sm:col-span-2">
+            <button onclick="addTaskFromForm()" data-star-border class="w-full py-2 text-xs font-bold">
+              + Add Task
+            </button>
+          </div>
+        </div>
+
+        <div id="taskFormError" class="text-xs text-rose-400 font-medium empty:hidden"></div>
+        <div id="taskListContainer" class="bg-black/60 border border-white/10 rounded-xl max-h-[220px] overflow-y-auto divide-y divide-white/5"></div>
+      </div>
+
+      <div id="taskBulkView" class="hidden space-y-3">
+        <p class="text-xs text-zinc-400">One per line: <code class="text-zinc-200 font-mono">TaskID, Department</code> or <code class="text-zinc-200 font-mono">TaskID, TaskName, Department</code></p>
+        <textarea id="tasksBulkInput" rows="7" class="w-full bg-black/70 border border-white/15 rounded-xl p-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/50" placeholder="P, Prep&#10;S1, Sound&#10;S2, Sound"></textarea>
+        <div class="flex justify-end">
+          <button onclick="applyBulkEdits()" data-star-border class="px-4 py-2 text-xs font-bold">Save Bulk Tasks</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXPANDABLE DRAWER 2: PREREQUISITES & DEPENDENCIES -->
+    <section id="panel-deps" class="hidden arc-glass rounded-2xl p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div>
+          <h3 class="text-sm font-semibold text-white tracking-wide">Prerequisites &amp; Dependencies</h3>
+          <p class="text-xs font-light text-zinc-400 mt-0.5">Define which task must complete before another task begins.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="flex rounded-lg bg-black/70 p-0.5 border border-white/15 text-xs font-medium">
+            <button id="btnDepFormMode" onclick="setDepMode('form')" class="px-3 py-1 rounded-md bg-white text-black font-semibold">Form</button>
+            <button id="btnDepBulkMode" onclick="setDepMode('bulk')" class="px-3 py-1 rounded-md text-zinc-400 hover:text-white">Bulk</button>
+          </div>
+          <button onclick="togglePanel('deps')" class="px-2.5 py-1.5 rounded-lg border border-white/10 text-xs text-zinc-400 hover:text-white hover:border-white/30">Close</button>
+        </div>
+      </div>
+
+      <div id="depFormView" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-5">
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Before (Prerequisite)</label>
+            <select id="selectDepFrom" class="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-white/50"></select>
+          </div>
+          <div class="hidden sm:flex sm:col-span-1 justify-center pb-2 text-zinc-500 font-mono">➔</div>
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">After (Dependent)</label>
+            <select id="selectDepTo" class="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-white/50"></select>
+          </div>
+          <div class="sm:col-span-2">
+            <button onclick="addDepFromForm()" data-star-border class="w-full py-2 text-xs font-bold">
+              + Add Rule
+            </button>
+          </div>
+        </div>
+
+        <div id="depFormError" class="text-xs text-rose-400 font-medium empty:hidden"></div>
+        <div id="depListContainer" class="bg-black/60 border border-white/10 rounded-xl max-h-[200px] overflow-y-auto divide-y divide-white/5"></div>
+      </div>
+
+      <div id="depBulkView" class="hidden space-y-3">
+        <p class="text-xs text-zinc-400">One per line: <code class="text-zinc-200 font-mono">BeforeID -> AfterID</code></p>
+        <textarea id="depsBulkInput" rows="7" class="w-full bg-black/70 border border-white/15 rounded-xl p-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/50" placeholder="P -> S1&#10;S1 -> S2&#10;S2 -> L1"></textarea>
+        <div class="flex justify-end">
+          <button onclick="applyBulkEdits()" data-star-border class="px-4 py-2 text-xs font-bold">Save Bulk Rules</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCHEDULE OUTPUT & VERIFICATION TABLE -->
+    <section id="resultsSection" class="arc-glass rounded-2xl overflow-hidden">
+
+      <div class="px-6 py-5 border-b border-white/10 flex flex-wrap items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <span id="statusBadge" class="px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-white/10 text-zinc-300">READY</span>
+            <span id="reasonText" class="text-sm font-medium text-zinc-100">Click Live Simulation to verify and run your schedule.</span>
+          </div>
+          <div id="statsLine" class="text-xs font-mono text-zinc-500">
+            0 tasks • 0 departments • 0 dependencies
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="simBtn" onclick="simulateSchedule()" data-star-border class="px-3.5 py-2 text-xs font-bold">
+            ▶ Simulate
+          </button>
+          <button onclick="copyScheduleReport(event)" class="px-3.5 py-2 rounded-xl bg-black/60 hover:bg-white/10 text-zinc-200 border border-white/15 text-xs font-semibold transition">
+            Copy Report
+          </button>
+          <button onclick="clearAll()" class="px-3.5 py-2 rounded-xl bg-black/60 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 text-xs font-medium transition">
+            Clear All
+          </button>
+        </div>
+      </div>
+
+      <!-- Uninterrupted Department Blocks -->
+      <div class="px-6 py-5 border-b border-white/10 bg-black/40">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Department Block Sequence</span>
+          <span id="deptFlowText" class="text-xs font-mono text-zinc-300"></span>
+        </div>
+        <div id="scheduleContainer" class="flex flex-wrap items-center gap-2.5 max-h-[260px] overflow-y-auto"></div>
+      </div>
+
+      <!-- Detailed Verification Table -->
+      <div class="overflow-x-auto max-h-[410px] overflow-y-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="sticky top-0 bg-[#0c0c0f]/95 backdrop-blur-md text-[11px] uppercase tracking-wider text-zinc-500 border-b border-white/10">
+            <tr>
+              <th class="py-3 px-6 w-20">Step</th>
+              <th class="py-3 px-4">Task ID</th>
+              <th class="py-3 px-4">Task Name</th>
+              <th class="py-3 px-4">Department</th>
+              <th class="py-3 px-6">Prerequisites</th>
+            </tr>
+          </thead>
+          <tbody id="scheduleTableBody" class="divide-y divide-white/5 text-xs font-mono"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="pt-10 pb-4 text-center space-y-2 opacity-80">
+      <p class="text-lg sm:text-xl font-medium tracking-[0.16em] uppercase text-white">The Schedule Is Complete</p>
+      <p class="text-xs font-light tracking-widest text-zinc-500">TOPOFEST • DATA STRUCTURES &amp; APPLICATIONS (1BCS305)</p>
+    </footer>
+
+  </main>
+
+  <script>
+    /* ============================================================
+       1. STAR BORDER EFFECT ENGINE
+       ============================================================ */
+    (function () {
+      const STAR_BORDER_CONFIG = {
+        color: '#ffffff',
+        trailColor: '#ffffff',
+        duration: 4,
+        direction: 'clockwise',
+        stars: 1,
+        trailLength: 0.3,
+        thickness: 1,
+        radius: 12,
+        glow: 0.6,
+        hover: 'lap',
+        sparkle: false,
+        clickPulse: true,
+        theme: 'dark'
+      };
+
+      function enhanceStarBorderElement(el) {
+        if (el.dataset.sbReady === 'true') return;
+        el.dataset.sbReady = 'true';
+
+        const cfg = STAR_BORDER_CONFIG;
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'sb-svg');
+        svg.setAttribute('aria-hidden', 'true');
+
+        const baseRect = document.createElementNS(svgNS, 'rect');
+        baseRect.setAttribute('class', 'sb-base-rect');
+        svg.appendChild(baseRect);
+
+        const trailLen = Math.max(4, Math.min(90, cfg.trailLength * 100));
+        const headLen = 2.4;
+        const dirSign = cfg.direction === 'counterclockwise' ? 1 : -1;
+
+        const starPairs = [];
+        for (let i = 0; i < cfg.stars; i++) {
+          const trailRect = document.createElementNS(svgNS, 'rect');
+          trailRect.setAttribute('class', 'sb-trail-rect');
+          trailRect.setAttribute('pathLength', '100');
+          trailRect.setAttribute('stroke-dasharray', `${trailLen} ${100 - trailLen}`);
+
+          const starRect = document.createElementNS(svgNS, 'rect');
+          starRect.setAttribute('class', 'sb-star-rect');
+          starRect.setAttribute('pathLength', '100');
+          starRect.setAttribute('stroke-dasharray', `${headLen} ${100 - headLen}`);
+
+          svg.appendChild(trailRect);
+          svg.appendChild(starRect);
+          starPairs.push({ trailRect, starRect, phase: (i / cfg.stars) * 100 });
+        }
+
+        el.appendChild(svg);
+
+        function syncDimensions() {
+          const w = el.offsetWidth;
+          const h = el.offsetHeight;
+          if (!w || !h) return;
+          const inset = cfg.thickness / 2;
+          const rx = Math.min(cfg.radius, h / 2, w / 2);
+
+          svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+          const rects = [baseRect, ...starPairs.flatMap((p) => [p.trailRect, p.starRect])];
+          rects.forEach((r) => {
+            r.setAttribute('x', inset);
+            r.setAttribute('y', inset);
+            r.setAttribute('width', Math.max(0, w - cfg.thickness));
+            r.setAttribute('height', Math.max(0, h - cfg.thickness));
+            r.setAttribute('rx', rx);
+            r.setAttribute('ry', rx);
+          });
+        }
+
+        syncDimensions();
+        if ('ResizeObserver' in window) {
+          new ResizeObserver(syncDimensions).observe(el);
+        } else {
+          window.addEventListener('resize', syncDimensions);
+        }
+
+        let progress = 0;
+        let speedMultiplier = 1;
+        let targetSpeed = 1;
+        let lastTime = performance.now();
+
+        if (cfg.hover === 'lap') {
+          el.addEventListener('mouseenter', () => { targetSpeed = 3.2; });
+          el.addEventListener('mouseleave', () => { targetSpeed = 1; });
+        }
+
+        if (cfg.clickPulse) {
+          el.addEventListener('click', () => {
+            const pulse = document.createElement('span');
+            pulse.className = 'sb-pulse-ring';
+            el.appendChild(pulse);
+            pulse.addEventListener('animationend', () => pulse.remove());
+          });
+        }
+
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.05, (now - lastTime) / 1000);
+          lastTime = now;
+
+          speedMultiplier += (targetSpeed - speedMultiplier) * 0.1;
+          progress = (progress + (100 / cfg.duration) * speedMultiplier * dt) % 100;
+
+          starPairs.forEach(({ trailRect, starRect, phase }) => {
+            const pos = (progress + phase) % 100;
+            const trailOffset = dirSign * pos;
+            const headOffset = dirSign * ((pos + trailLen - headLen) % 100);
+            trailRect.setAttribute('stroke-dashoffset', trailOffset.toFixed(2));
+            starRect.setAttribute('stroke-dashoffset', headOffset.toFixed(2));
+          });
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('[data-star-border]').forEach(enhanceStarBorderElement);
+      });
+    })();
+
+    /* ============================================================
+       2. ELECTRIC LOGO ENGINE
+       ============================================================ */
+    (function () {
+      const ELECTRIC_LOGO_CONFIG = {
+        color: '#ecc7ff',
+        glowColor: '#ad6dff',
+        scale: 0.7,
+        strands: 4,
+        bend: 0.6,
+        crackle: 1.5,
+        arcs: 1,
+        speed: 2.5,
+        interactive: true,
+        intensity: 1,
+        glow: 1,
+        thickness: 1.5,
+        flicker: 0.6,
+        fill: 0,
+        cursorIntensity: 0.75,
+        cursorRadius: 100
+      };
+
+      const TOPOFEST_LOGO_PATHS = [
+        'M 155 24 A 56 56 0 1 0 164 88',
+        'M 152 77 L 166 88 L 154 99',
+        'M 66 48 L 106 48',
+        'M 86 48 L 86 95',
+        'M 118 96 L 118 48 L 148 48',
+        'M 118 72 L 141 72',
+        'M 161 24 A 6 6 0 1 0 149 24 A 6 6 0 1 0 161 24',
+        'M 91 96 A 5 5 0 1 0 81 96 A 5 5 0 1 0 91 96',
+        'M 153 48 A 5 5 0 1 0 143 48 A 5 5 0 1 0 153 48'
+      ];
+
+      function initElectricLogo() {
+        const canvas = document.getElementById('electricLogoCanvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const cfg = ELECTRIC_LOGO_CONFIG;
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const rawPaths = [];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+        TOPOFEST_LOGO_PATHS.forEach((d) => {
+          const pathEl = document.createElementNS(svgNS, 'path');
+          pathEl.setAttribute('d', d);
+          const len = pathEl.getTotalLength();
+          const steps = Math.max(10, Math.ceil(len / 4.2));
+          const pts = [];
+          for (let i = 0; i <= steps; i++) {
+            const p = pathEl.getPointAtLength((i / steps) * len);
+            pts.push({ x: p.x, y: p.y });
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+          }
+          rawPaths.push(pts);
+        });
+
+        const bboxW = maxX - minX || 1;
+        const bboxH = maxY - minY || 1;
+        const bboxCx = (minX + maxX) / 2;
+        const bboxCy = (minY + maxY) / 2;
+
+        let width = 270;
+        let height = 155;
+        let scaledPaths = [];
+        let allPoints = [];
+
+        function buildScaledGeometry() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const rect = canvas.getBoundingClientRect();
+          width = rect.width || 270;
+          height = rect.height || 155;
+          canvas.width = Math.round(width * dpr);
+          canvas.height = Math.round(height * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          const fitScale = Math.min((width * cfg.scale) / bboxW, (height * cfg.scale) / bboxH);
+          const cx = width * 0.48;
+          const cy = height * 0.50;
+
+          scaledPaths = [];
+          allPoints = [];
+
+          rawPaths.forEach((pts) => {
+            const transformed = pts.map((p) => ({
+              x: cx + (p.x - bboxCx) * fitScale,
+              y: cy + (p.y - bboxCy) * fitScale,
+              nx: 0,
+              ny: 0
+            }));
+
+            for (let i = 0; i < transformed.length; i++) {
+              const prev = transformed[Math.max(0, i - 1)];
+              const next = transformed[Math.min(transformed.length - 1, i + 1)];
+              const dx = next.x - prev.x;
+              const dy = next.y - prev.y;
+              const mag = Math.hypot(dx, dy) || 1;
+              transformed[i].nx = -dy / mag;
+              transformed[i].ny = dx / mag;
+              allPoints.push(transformed[i]);
+            }
+            scaledPaths.push(transformed);
+          });
+        }
+
+        buildScaledGeometry();
+        window.addEventListener('resize', buildScaledGeometry);
+
+        const pointer = { x: -9999, y: -9999, active: false };
+        if (cfg.interactive) {
+          canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            pointer.x = e.clientX - rect.left;
+            pointer.y = e.clientY - rect.top;
+            pointer.active = true;
+          }, { passive: true });
+          canvas.addEventListener('mouseleave', () => { pointer.active = false; });
+        }
+
+        function hash(n) {
+          const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+          return s - Math.floor(s);
+        }
+
+        function noise1D(x) {
+          const i = Math.floor(x);
+          const f = x - i;
+          const u = f * f * (3 - 2 * f);
+          return hash(i) * (1 - u) + hash(i + 1) * u;
+        }
+
+        function drawLightningBolt(x1, y1, x2, y2, jitter, alpha, lineWidth) {
+          const segments = 9;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = -dy / dist;
+          const ny = dx / dist;
+
+          const pts = [{ x: x1, y: y1 }];
+          for (let i = 1; i < segments; i++) {
+            const t = i / segments;
+            const env = Math.sin(t * Math.PI);
+            const offset = (Math.random() - 0.5) * 2 * jitter * env;
+            pts.push({ x: x1 + dx * t + nx * offset, y: y1 + dy * t + ny * offset });
+          }
+          pts.push({ x: x2, y: y2 });
+
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.strokeStyle = cfg.glowColor;
+          ctx.lineWidth = lineWidth * 2.2;
+          ctx.shadowColor = cfg.glowColor;
+          ctx.shadowBlur = 14 * cfg.glow;
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.stroke();
+
+          ctx.strokeStyle = cfg.color;
+          ctx.lineWidth = lineWidth * 0.7;
+          ctx.shadowBlur = 3;
+          ctx.globalAlpha = alpha;
+          ctx.stroke();
+        }
+
+        let activeArcs = [];
+        let lastArcRefresh = 0;
+
+        function refreshArcs(now) {
+          if (now - lastArcRefresh < 115 || allPoints.length < 4) return;
+          lastArcRefresh = now;
+          activeArcs = [];
+          for (let a = 0; a < cfg.arcs; a++) {
+            const pA = allPoints[Math.floor(Math.random() * allPoints.length)];
+            let pB = null;
+            for (let tries = 0; tries < 18; tries++) {
+              const cand = allPoints[Math.floor(Math.random() * allPoints.length)];
+              const d = Math.hypot(cand.x - pA.x, cand.y - pA.y);
+              if (d > 24 && d < 78) { pB = cand; break; }
+            }
+            if (pB) activeArcs.push({ pA, pB });
+          }
+        }
+
+        const startTime = performance.now();
+
+        function renderElectricFrame(now) {
+          requestAnimationFrame(renderElectricFrame);
+          const t = ((now - startTime) / 1000) * cfg.speed;
+
+          ctx.clearRect(0, 0, width, height);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          const baseFlicker = 1 - cfg.flicker * 0.28 * (0.5 + 0.5 * Math.sin(t * 17.3) * hash(Math.floor(t * 24)));
+
+          for (let s = 0; s < cfg.strands; s++) {
+            const strandSeed = s * 37.7;
+            const strandFlicker = baseFlicker * (0.78 + 0.22 * noise1D(t * 9.5 + strandSeed));
+            const isPrimary = s === 0;
+
+            scaledPaths.forEach((pts, pIdx) => {
+              const displaced = new Array(pts.length);
+
+              for (let i = 0; i < pts.length; i++) {
+                const p = pts[i];
+                const u = i * 0.24 + pIdx * 11.3;
+
+                const bendWave = (noise1D(u * 0.55 + t * 1.15 + strandSeed) - 0.5) * 2 * cfg.bend * 3.8;
+                const crackleJolt = (noise1D(u * 2.9 - t * 4.8 + strandSeed * 2.1) - 0.5) * 2 * cfg.crackle * 2.1;
+                let disp = (bendWave + crackleJolt) * (isPrimary ? 0.55 : 1.0);
+
+                let pullX = 0;
+                let pullY = 0;
+
+                if (cfg.interactive && pointer.active) {
+                  const cdx = pointer.x - p.x;
+                  const cdy = pointer.y - p.y;
+                  const dist = Math.hypot(cdx, cdy);
+                  if (dist < cfg.cursorRadius) {
+                    const falloff = Math.pow(1 - dist / cfg.cursorRadius, 2);
+                    const boost = falloff * cfg.cursorIntensity;
+                    disp += (Math.random() - 0.5) * 14 * boost * cfg.crackle;
+                    pullX = (cdx / (dist || 1)) * 7.5 * boost;
+                    pullY = (cdy / (dist || 1)) * 7.5 * boost;
+                  }
+                }
+
+                displaced[i] = { x: p.x + p.nx * disp + pullX, y: p.y + p.ny * disp + pullY };
+              }
+
+              ctx.beginPath();
+              ctx.moveTo(displaced[0].x, displaced[0].y);
+              for (let i = 1; i < displaced.length; i++) ctx.lineTo(displaced[i].x, displaced[i].y);
+
+              if (isPrimary) {
+                ctx.strokeStyle = cfg.glowColor;
+                ctx.lineWidth = cfg.thickness * 3.0;
+                ctx.shadowColor = cfg.glowColor;
+                ctx.shadowBlur = 18 * cfg.glow;
+                ctx.globalAlpha = 0.24 * cfg.intensity * strandFlicker;
+                ctx.stroke();
+              }
+
+              ctx.strokeStyle = cfg.glowColor;
+              ctx.lineWidth = cfg.thickness * (isPrimary ? 1.2 : 0.85);
+              ctx.shadowColor = cfg.glowColor;
+              ctx.shadowBlur = 8 * cfg.glow;
+              ctx.globalAlpha = (isPrimary ? 0.65 : 0.36) * cfg.intensity * strandFlicker;
+              ctx.stroke();
+
+              ctx.strokeStyle = cfg.color;
+              ctx.lineWidth = cfg.thickness * (isPrimary ? 0.68 : 0.42);
+              ctx.shadowBlur = 2;
+              ctx.globalAlpha = (isPrimary ? 0.94 : 0.58) * cfg.intensity * strandFlicker;
+              ctx.stroke();
+            });
+          }
+
+          refreshArcs(now);
+          activeArcs.forEach((arc) => {
+            drawLightningBolt(
+              arc.pA.x, arc.pA.y,
+              arc.pB.x, arc.pB.y,
+              7 * cfg.crackle,
+              0.72 * cfg.intensity * baseFlicker,
+              cfg.thickness * 0.72
+            );
+          });
+
+          if (cfg.interactive && pointer.active && allPoints.length > 0) {
+            let nearest = null;
+            let minD = cfg.cursorRadius;
+            for (let i = 0; i < allPoints.length; i++) {
+              const d = Math.hypot(allPoints[i].x - pointer.x, allPoints[i].y - pointer.y);
+              if (d < minD) { minD = d; nearest = allPoints[i]; }
+            }
+            if (nearest && minD > 8) {
+              const strength = (1 - minD / cfg.cursorRadius) * cfg.cursorIntensity;
+              drawLightningBolt(
+                nearest.x, nearest.y,
+                pointer.x, pointer.y,
+                8 * cfg.crackle,
+                Math.min(1, strength * 1.25) * baseFlicker,
+                cfg.thickness * 0.8
+              );
+            }
+          }
+
+          ctx.restore();
+        }
+
+        requestAnimationFrame(renderElectricFrame);
+      }
+
+      document.addEventListener('DOMContentLoaded', initElectricLogo);
+    })();
+
+    /* ============================================================
+       3. MAGIC BENTO SPOTLIGHT, BORDER GLOW & CLICK RIPPLE
+       ============================================================ */
+    (function () {
+      const MAGIC_BENTO_CONFIG = {
+        columns: 4,
+        rowHeight: 200,
+        gap: 12,
+        radius: 20,
+        enableBorderGlow: true,
+        enableSpotlight: true,
+        spotlightRadius: 300,
+        clickEffect: true,
+        enableStars: false,
+        particleCount: 24,
+        enableTilt: false,
+        enableMagnetism: false,
+        textAutoHide: true,
+        intro: true
+      };
+
+      function initMagicBento() {
+        const grid = document.getElementById('magicBentoGrid');
+        if (!grid) return;
+
+        const cfg = MAGIC_BENTO_CONFIG;
+        const cards = Array.from(grid.querySelectorAll('.magic-bento-card'));
+        if (!cards.length) return;
+
+        if (cfg.intro) {
+          cards.forEach((card) => card.classList.add('bento-intro-hidden'));
+
+          const revealCards = () => {
+            cards.forEach((card, idx) => {
+              setTimeout(() => {
+                card.classList.remove('bento-intro-hidden');
+                card.classList.add('bento-intro-visible');
+              }, idx * 75);
+            });
+          };
+
+          if ('IntersectionObserver' in window) {
+            const observer = new IntersectionObserver(
+              (entries) => {
+                if (entries.some((e) => e.isIntersecting)) {
+                  revealCards();
+                  observer.disconnect();
+                }
+              },
+              { threshold: 0.12 }
+            );
+            observer.observe(grid);
+          } else {
+            revealCards();
+          }
+        }
+
+        let spotlightEl = null;
+        if (cfg.enableSpotlight) {
+          spotlightEl = document.createElement('div');
+          spotlightEl.className = 'magic-bento-spotlight';
+          document.body.appendChild(spotlightEl);
+        }
+
+        const proximity = cfg.spotlightRadius * 0.5;
+        const fadeDistance = cfg.spotlightRadius * 0.85;
+
+        function handleMouseMove(e) {
+          const gridRect = grid.getBoundingClientRect();
+          const insideGrid =
+            e.clientX >= gridRect.left - 40 &&
+            e.clientX <= gridRect.right + 40 &&
+            e.clientY >= gridRect.top - 40 &&
+            e.clientY <= gridRect.bottom + 40;
+
+          if (!insideGrid) {
+            if (spotlightEl) spotlightEl.style.opacity = '0';
+            cards.forEach((card) => card.style.setProperty('--glow-intensity', '0'));
+            return;
+          }
+
+          let minDistance = Infinity;
+
+          cards.forEach((card) => {
+            const rect = card.getBoundingClientRect();
+            const relX = ((e.clientX - rect.left) / rect.width) * 100;
+            const relY = ((e.clientY - rect.top) / rect.height) * 100;
+
+            const clampedX = Math.max(rect.left, Math.min(e.clientX, rect.right));
+            const clampedY = Math.max(rect.top, Math.min(e.clientY, rect.bottom));
+            const dist = Math.hypot(e.clientX - clampedX, e.clientY - clampedY);
+            if (dist < minDistance) minDistance = dist;
+
+            let intensity = 0;
+            if (cfg.enableBorderGlow) {
+              if (dist <= proximity) intensity = 1;
+              else if (dist <= fadeDistance) intensity = (fadeDistance - dist) / (fadeDistance - proximity);
+            }
+
+            card.style.setProperty('--glow-x', `${relX}%`);
+            card.style.setProperty('--glow-y', `${relY}%`);
+            card.style.setProperty('--glow-intensity', intensity.toFixed(3));
+          });
+
+          if (spotlightEl) {
+            spotlightEl.style.left = `${e.clientX}px`;
+            spotlightEl.style.top = `${e.clientY}px`;
+            const targetOpacity =
+              minDistance <= proximity
+                ? 0.85
+                : minDistance <= fadeDistance
+                  ? ((fadeDistance - minDistance) / (fadeDistance - proximity)) * 0.85
+                  : 0;
+            spotlightEl.style.opacity = targetOpacity.toFixed(3);
+          }
+        }
+
+        function handleMouseLeave() {
+          if (spotlightEl) spotlightEl.style.opacity = '0';
+          cards.forEach((card) => card.style.setProperty('--glow-intensity', '0'));
+        }
+
+        document.addEventListener('mousemove', handleMouseMove, { passive: true });
+        document.addEventListener('mouseleave', handleMouseLeave);
+
+        if (cfg.clickEffect) {
+          cards.forEach((card) => {
+            card.addEventListener('click', (e) => {
+              const rect = card.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+              const maxDist = Math.max(
+                Math.hypot(x, y),
+                Math.hypot(rect.width - x, y),
+                Math.hypot(x, rect.height - y),
+                Math.hypot(rect.width - x, rect.height - y)
+              );
+
+              const ripple = document.createElement('span');
+              ripple.className = 'bento-ripple';
+              ripple.style.width = `${maxDist * 2}px`;
+              ripple.style.height = `${maxDist * 2}px`;
+              ripple.style.left = `${x}px`;
+              ripple.style.top = `${y}px`;
+              card.appendChild(ripple);
+              ripple.addEventListener('animationend', () => ripple.remove());
+            });
+          });
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', initMagicBento);
+    })();
+
+    /* ============================================================
+       4. CURSOR FOLLOW SPOTLIGHT & SMOOTH 3D CHROME RING
+       ============================================================ */
+    let torusRimLight = null;
+    let mouseX = window.innerWidth * 0.72;
+    let mouseY = window.innerHeight * 0.25;
+    let glowX = mouseX;
+    let glowY = mouseY;
+    let normMouseX = 0;
+    let normMouseY = 0;
+
+    window.addEventListener('mousemove', (e) => {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      normMouseX = (e.clientX / window.innerWidth) * 2 - 1;
+      normMouseY = -(e.clientY / window.innerHeight) * 2 + 1;
+    }, { passive: true });
+
+    const cursorEl = document.getElementById('cursorFollow');
+    function animateGlow() {
+      glowX += (mouseX - glowX) * 0.05;
+      glowY += (mouseY - glowY) * 0.05;
+      if (cursorEl) {
+        cursorEl.style.left = `${glowX}px`;
+        cursorEl.style.top = `${glowY}px`;
+      }
+      requestAnimationFrame(animateGlow);
+    }
+    animateGlow();
+
+    function createStudioEnvMap(renderer) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#050507';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const g1 = ctx.createRadialGradient(840, 100, 10, 840, 100, 300);
+      g1.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      g1.addColorStop(0.35, 'rgba(248, 248, 255, 0.76)');
+      g1.addColorStop(0.7, 'rgba(130, 130, 145, 0.18)');
+      g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(560, 175);
+      ctx.rotate(-0.30);
+      const stripGrad = ctx.createLinearGradient(-460, 0, 460, 0);
+      stripGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      stripGrad.addColorStop(0.45, 'rgba(255,255,255,0.92)');
+      stripGrad.addColorStop(0.68, 'rgba(255,255,255,0.96)');
+      stripGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = stripGrad;
+      ctx.fillRect(-460, -24, 920, 48);
+      ctx.restore();
+
+      const g2 = ctx.createRadialGradient(220, 390, 10, 220, 390, 240);
+      g2.addColorStop(0, 'rgba(210, 210, 225, 0.50)');
+      g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const equirectTex = new THREE.CanvasTexture(canvas);
+      equirectTex.mapping = THREE.EquirectangularReflectionMapping;
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const envRT = pmrem.fromEquirectangular(equirectTex);
+      equirectTex.dispose();
+      pmrem.dispose();
+      return envRT.texture;
+    }
+
+    function initTorusHero() {
+      const mount = document.getElementById('torusMount');
+      if (!mount) return;
+
+      if (typeof THREE === 'undefined') {
+        mount.classList.add('flex', 'items-center', 'justify-end', 'pr-6');
+        mount.innerHTML = '<div class="css-torus-fallback"></div>';
+        return;
+      }
+
+      try {
+        const scene = new THREE.Scene();
+        const width = mount.clientWidth || window.innerWidth;
+        const height = mount.clientHeight || window.innerHeight * 0.82;
+
+        const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 100);
+        camera.position.set(0, 0, 9.8);
+
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(width, height);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.24;
+        mount.appendChild(renderer.domElement);
+
+        const envMap = createStudioEnvMap(renderer);
+        scene.environment = envMap;
+
+        const ringGroup = new THREE.Group();
+        const geometry = new THREE.TorusGeometry(2.85, 0.18, 96, 256);
+        const material = new THREE.MeshPhysicalMaterial({
+          color: 0x151518,
+          metalness: 0.96,
+          roughness: 0.11,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06,
+          reflectivity: 1.0,
+          envMap: envMap,
+          envMapIntensity: 2.4
+        });
+
+        const torus = new THREE.Mesh(geometry, material);
+        ringGroup.add(torus);
+
+        const basePosX = width < 768 ? 0.55 : 1.85;
+        ringGroup.position.set(basePosX, -0.30, 0);
+        ringGroup.rotation.set(1.14, -0.44, -0.34);
+        scene.add(ringGroup);
+
+        const topRightKey = new THREE.DirectionalLight(0xffffff, 4.1);
+        topRightKey.position.set(8.5, 9.5, 5.5);
+        scene.add(topRightKey);
+
+        const cursorLight = new THREE.PointLight(0xffffff, 3.4, 24);
+        cursorLight.position.set(5.4, 4.2, 4.5);
+        scene.add(cursorLight);
+
+        torusRimLight = new THREE.PointLight(0xe4e4ec, 2.6, 22);
+        torusRimLight.position.set(-5.0, -4.5, 4);
+        scene.add(torusRimLight);
+
+        const ambient = new THREE.AmbientLight(0x1a1a20, 0.9);
+        scene.add(ambient);
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+          requestAnimationFrame(animate);
+          const t = clock.getElapsedTime();
+
+          const targetRotX = 1.14 + normMouseY * 0.045 + Math.sin(t * 0.22) * 0.008;
+          const targetRotY = -0.44 + normMouseX * 0.055 + Math.cos(t * 0.18) * 0.008;
+          const targetRotZ = -0.34 + normMouseX * 0.015;
+
+          ringGroup.rotation.x += (targetRotX - ringGroup.rotation.x) * 0.02;
+          ringGroup.rotation.y += (targetRotY - ringGroup.rotation.y) * 0.02;
+          ringGroup.rotation.z += (targetRotZ - ringGroup.rotation.z) * 0.02;
+
+          torus.rotation.z = t * 0.025;
+
+          cursorLight.position.x += (5.4 + normMouseX * 1.1 - cursorLight.position.x) * 0.025;
+          cursorLight.position.y += (4.2 + normMouseY * 0.9 - cursorLight.position.y) * 0.025;
+
+          renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+          const w = mount.clientWidth || window.innerWidth;
+          const h = mount.clientHeight || window.innerHeight * 0.82;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+          ringGroup.position.x = w < 768 ? 0.55 : 1.85;
+        });
+      } catch (err) {
+        mount.classList.add('flex', 'items-center', 'justify-end', 'pr-6');
+        mount.innerHTML = '<div class="css-torus-fallback"></div>';
+      }
+    }
+
+    function setTorusMood(isImpossible) {
+      if (torusRimLight && typeof THREE !== 'undefined') {
+        torusRimLight.color.setHex(isImpossible ? 0xff2e54 : 0xe4e4ec);
+        torusRimLight.intensity = isImpossible ? 4.6 : 2.6;
+      }
+    }
+
+    /* ============================================================
+       5. NEW-TAB 404 SPLINE ERROR LAUNCHER
+       ============================================================ */
+    const SPLINE_404_SCENE_URL = 'https://my.spline.design/outbound404page-hI2REPUAAY6r3UsYpbnV5qu7-Shr/';
+
+    function openImpossibleErrorNewTab(reasonMsg) {
+      const safeReason = esc(
+        reasonMsg || 'All task prerequisites and uninterrupted department blocks are not satisfied.'
+      );
+
+      const errorTab = window.open('', '_blank');
+      if (!errorTab) {
+        return false;
+      }
+
+      const tabHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>404 — Schedule Impossible | TopoFest</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060608;
+      color: #ffffff;
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .spline-frame {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      display: block;
+    }
+    .watermark-mask {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      width: 175px;
+      height: 54px;
+      background: #060608;
+      pointer-events: none;
+      z-index: 9;
+    }
+    .reason-pill {
+      position: fixed;
+      left: 24px;
+      bottom: 24px;
+      z-index: 10;
+      max-width: min(680px, calc(100vw - 48px));
+      padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(8, 8, 12, 0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(236, 199, 255, 0.34);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.48), 0 0 28px rgba(173, 109, 255, 0.16);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .reason-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .reason-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #ecc7ff;
+    }
+    .reason-text {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: #e4e4e7;
+      line-height: 1.45;
+    }
+    .close-btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px dashed rgba(236, 199, 255, 0.55);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .close-btn:hover {
+      background: rgba(236, 199, 255, 0.18);
+      border-color: #ecc7ff;
+    }
+  </style>
+</head>
+<body>
+  <iframe
+    src="${SPLINE_404_SCENE_URL}"
+    title="TopoFest 404 Impossible Schedule Animation"
+    class="spline-frame"
+    allow="autoplay; fullscreen"
+  ></iframe>
+
+  <div class="reason-pill">
+    <div class="reason-meta">
+      <span class="reason-tag">[ 404 • SCHEDULE IMPOSSIBLE ]</span>
+      <span class="reason-text">${safeReason}</span>
+    </div>
+    <button type="button" class="close-btn" onclick="window.close()">← Close Tab</button>
+  </div>
+
+  <div class="watermark-mask" aria-hidden="true"></div>
+</body>
+</html>`;
+
+      errorTab.document.open();
+      errorTab.document.write(tabHtml);
+      errorTab.document.close();
+      return true;
+    }
+
+    /* ============================================================
+       6. TOPOFEST SCHEDULER LOGIC (Connected to Flask API)
+       ============================================================ */
+    let lastResult = null;
+    let simTimer = null;
+    let scheduleRevealed = false;
+    let isDirty = false;
+    let bulkDebounce = null;
+    let openPanel = null;
+    let taskMode = 'form';
+    let depMode = 'form';
+
+    const state = {
+      tasks: [],
+      dependencies: []
+    };
+
+    const DEPT_COLORS = [
+      '#e4e4e7', '#34d399', '#60a5fa', '#f472b6', '#fbbf24',
+      '#c084fc', '#22d3ee', '#fb923c', '#a3e635', '#f87171',
+      '#38bdf8', '#e879f9', '#4ade80', '#facc15', '#818cf8'
+    ];
+    let deptColorMap = {};
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getDeptColor(dept) {
+      if (!deptColorMap[dept]) {
+        const idx = Object.keys(deptColorMap).length % DEPT_COLORS.length;
+        deptColorMap[dept] = DEPT_COLORS[idx];
+      }
+      return deptColorMap[dept];
+    }
+
+    function togglePanel(name) {
+      const tasksEl = document.getElementById('panel-tasks');
+      const depsEl = document.getElementById('panel-deps');
+      const cardTasks = document.getElementById('card-tasks');
+      const cardDeps = document.getElementById('card-deps');
+
+      openPanel = (openPanel === name) ? null : name;
+
+      tasksEl.classList.toggle('hidden', openPanel !== 'tasks');
+      depsEl.classList.toggle('hidden', openPanel !== 'deps');
+      cardTasks.classList.toggle('bento-active', openPanel === 'tasks');
+      cardDeps.classList.toggle('bento-active', openPanel === 'deps');
+
+      if (openPanel === 'tasks') tasksEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      else if (openPanel === 'deps') depsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function triggerSolveAndScroll() {
+      if (taskMode === 'bulk') parseTasksBulkIntoState();
+      if (depMode === 'bulk') parseDepsBulkIntoState();
+      renderBuilderLists();
+      computeSilently();
+      document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function scrollToResults() {
+      document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function init() {
+      initTorusHero();
+      bindBulkAutoSync();
+      try {
+        const res = await fetch('/api/presets');
+        const presets = await res.json();
+        if (presets && presets.illustrative) {
+          state.tasks = presets.illustrative.tasks.map(t => ({ id: t.id, name: t.name || '', dept: t.dept || '' }));
+          state.dependencies = presets.illustrative.dependencies.map(d => [d[0], d[1]]);
+          syncBulkTextareasFromState();
+          renderBuilderLists();
+          showAwaitingSimulationState();
+          await computeSilently();
+        } else {
+          resetOutputEmpty();
+        }
+      } catch (err) {
+        document.getElementById('reasonText').textContent = 'Connect Flask backend (python app.py) to compute schedules.';
+      }
+    }
+
+    function bindBulkAutoSync() {
+      const tArea = document.getElementById('tasksBulkInput');
+      const dArea = document.getElementById('depsBulkInput');
+      const onBulkChange = () => {
+        scheduleRevealed = false;
+        isDirty = true;
+        clearTimeout(bulkDebounce);
+        bulkDebounce = setTimeout(() => {
+          if (taskMode === 'bulk') parseTasksBulkIntoState();
+          if (depMode === 'bulk') parseDepsBulkIntoState();
+          renderBuilderLists();
+          showAwaitingSimulationState();
+          computeSilently();
+        }, 250);
+      };
+      if (tArea) tArea.addEventListener('input', onBulkChange);
+      if (dArea) dArea.addEventListener('input', onBulkChange);
+    }
+
+    function applyBulkEdits() {
+      if (taskMode === 'bulk') parseTasksBulkIntoState();
+      if (depMode === 'bulk') parseDepsBulkIntoState();
+      scheduleRevealed = false;
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      showAwaitingSimulationState();
+      computeSilently();
+    }
+
+    function setTaskMode(mode) {
+      if (taskMode === 'bulk' && mode === 'form') {
+        parseTasksBulkIntoState();
+        renderBuilderLists();
+        computeSilently();
+      } else if (taskMode === 'form' && mode === 'bulk') {
+        syncBulkTextareasFromState();
+      }
+      taskMode = mode;
+      document.getElementById('taskFormView').classList.toggle('hidden', mode !== 'form');
+      document.getElementById('taskBulkView').classList.toggle('hidden', mode !== 'bulk');
+      document.getElementById('btnTaskFormMode').className = mode === 'form'
+        ? 'px-3 py-1 rounded-md bg-white text-black font-semibold'
+        : 'px-3 py-1 rounded-md text-zinc-400 hover:text-white';
+      document.getElementById('btnTaskBulkMode').className = mode === 'bulk'
+        ? 'px-3 py-1 rounded-md bg-white text-black font-semibold'
+        : 'px-3 py-1 rounded-md text-zinc-400 hover:text-white';
+    }
+
+    function setDepMode(mode) {
+      if (depMode === 'bulk' && mode === 'form') {
+        parseDepsBulkIntoState();
+        renderBuilderLists();
+        computeSilently();
+      } else if (depMode === 'form' && mode === 'bulk') {
+        syncBulkTextareasFromState();
+      }
+      depMode = mode;
+      document.getElementById('depFormView').classList.toggle('hidden', mode !== 'form');
+      document.getElementById('depBulkView').classList.toggle('hidden', mode !== 'bulk');
+      document.getElementById('btnDepFormMode').className = mode === 'form'
+        ? 'px-3 py-1 rounded-md bg-white text-black font-semibold'
+        : 'px-3 py-1 rounded-md text-zinc-400 hover:text-white';
+      document.getElementById('btnDepBulkMode').className = mode === 'bulk'
+        ? 'px-3 py-1 rounded-md bg-white text-black font-semibold'
+        : 'px-3 py-1 rounded-md text-zinc-400 hover:text-white';
+    }
+
+    function addTaskFromForm() {
+      const idEl = document.getElementById('inputTaskId');
+      const nameEl = document.getElementById('inputTaskName');
+      const deptEl = document.getElementById('inputDept');
+      const errEl = document.getElementById('taskFormError');
+
+      const id = idEl.value.trim();
+      const name = nameEl.value.trim();
+      const dept = deptEl.value.trim();
+
+      if (!id) { errEl.textContent = 'Enter a Task ID first.'; idEl.focus(); return; }
+      if (state.tasks.some(t => t.id === id)) { errEl.textContent = `Task ID "${id}" already exists.`; idEl.focus(); return; }
+
+      errEl.textContent = '';
+      state.tasks.push({ id, name, dept });
+      idEl.value = '';
+      nameEl.value = '';
+      idEl.focus();
+
+      scheduleRevealed = false;
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      showAwaitingSimulationState();
+      computeSilently();
+    }
+
+    function removeTask(taskId) {
+      state.tasks = state.tasks.filter(t => t.id !== taskId);
+      state.dependencies = state.dependencies.filter(d => d[0] !== taskId && d[1] !== taskId);
+      scheduleRevealed = false;
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      if (state.tasks.length > 0) {
+        showAwaitingSimulationState();
+        computeSilently();
+      } else {
+        lastResult = null;
+        resetOutputEmpty();
+      }
+    }
+
+    function addDepFromForm() {
+      const u = document.getElementById('selectDepFrom').value;
+      const v = document.getElementById('selectDepTo').value;
+      const errEl = document.getElementById('depFormError');
+
+      if (!u || !v) { errEl.textContent = 'Add tasks first to create a dependency.'; return; }
+      if (state.dependencies.some(d => d[0] === u && d[1] === v)) { errEl.textContent = `Rule "${u} -> ${v}" already added.`; return; }
+
+      errEl.textContent = '';
+      state.dependencies.push([u, v]);
+      scheduleRevealed = false;
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      showAwaitingSimulationState();
+      computeSilently();
+    }
+
+    function removeDep(index) {
+      state.dependencies.splice(index, 1);
+      scheduleRevealed = false;
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      if (state.tasks.length > 0) {
+        showAwaitingSimulationState();
+        computeSilently();
+      }
+    }
+
+    function clearAll() {
+      scheduleRevealed = false;
+      lastResult = null;
+      stopSimulation();
+      setTorusMood(false);
+      state.tasks = [];
+      state.dependencies = [];
+      document.getElementById('taskFormError').textContent = '';
+      document.getElementById('depFormError').textContent = '';
+      syncBulkTextareasFromState();
+      renderBuilderLists();
+      resetOutputEmpty();
+    }
+
+    function resetOutputEmpty() {
+      setTorusMood(false);
+      document.getElementById('statusBadge').className = 'px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-zinc-300';
+      document.getElementById('statusBadge').textContent = 'READY';
+      document.getElementById('cardStatusPill').className = 'px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300';
+      document.getElementById('cardStatusPill').textContent = 'READY';
+      document.getElementById('bentoLatency').textContent = '-- ms';
+      document.getElementById('bentoFlowPreview').textContent = 'Add tasks & rules, then click Live Simulation.';
+      document.getElementById('reasonText').textContent = 'Open 01 / Tasks above to build your festival plan.';
+      document.getElementById('statsLine').textContent = '0 tasks • 0 departments • 0 dependencies';
+      document.getElementById('deptFlowText').textContent = '';
+      document.getElementById('scheduleContainer').innerHTML = '';
+      document.getElementById('scheduleTableBody').innerHTML = '';
+    }
+
+    function showAwaitingSimulationState() {
+      stopSimulation();
+      setTorusMood(false);
+
+      const uniqueDepts = [...new Set(state.tasks.map(t => t.dept || `Solo(${t.id})`))];
+      document.getElementById('statusBadge').className = 'px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-zinc-200 border border-white/15';
+      document.getElementById('statusBadge').textContent = 'PENDING';
+      document.getElementById('cardStatusPill').className = 'px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300';
+      document.getElementById('cardStatusPill').textContent = 'PENDING';
+      document.getElementById('bentoLatency').textContent = '-- ms';
+      document.getElementById('bentoFlowPreview').textContent = 'Plan updated — click Live Simulation to view output.';
+      document.getElementById('reasonText').textContent = 'Plan ready — click Live Simulation (▶ Play Order / ▶ Simulate) to generate output.';
+      document.getElementById('statsLine').textContent = `${state.tasks.length} tasks  •  ${uniqueDepts.length} departments  •  ${state.dependencies.length} dependencies`;
+      document.getElementById('deptFlowText').textContent = 'Awaiting Live Simulation';
+      document.getElementById('scheduleContainer').innerHTML = `
+        <div class="text-xs font-mono text-zinc-400 bg-black/50 border border-white/10 px-4 py-3.5 rounded-xl w-full">
+          Output hidden until you click <span class="text-white font-semibold">Live Simulation</span>.
+        </div>`;
+      document.getElementById('scheduleTableBody').innerHTML = `
+        <tr><td colspan="5" class="py-10 text-center text-zinc-500 font-medium">Click Live Simulation to verify prerequisites and display output.</td></tr>`;
+    }
+
+    function syncBulkTextareasFromState() {
+      document.getElementById('tasksBulkInput').value = state.tasks
+        .map(t => (t.name ? `${t.id}, ${t.name}, ${t.dept}` : (t.dept ? `${t.id}, ${t.dept}` : t.id)))
+        .join('\n');
+      document.getElementById('depsBulkInput').value = state.dependencies
+        .map(d => `${d[0]} -> ${d[1]}`)
+        .join('\n');
+    }
+
+    function parseTasksBulkIntoState() {
+      const lines = document.getElementById('tasksBulkInput').value.split('\n');
+      const parsed = [];
+      const seen = new Set();
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        const parts = line.split(',').map(p => p.trim());
+        const id = parts[0];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        if (parts.length >= 3) parsed.push({ id, name: parts[1], dept: parts.slice(2).join(', ') });
+        else if (parts.length === 2) parsed.push({ id, name: '', dept: parts[1] });
+        else parsed.push({ id, name: '', dept: '' });
+      }
+      state.tasks = parsed;
+    }
+
+    function parseDepsBulkIntoState() {
+      const lines = document.getElementById('depsBulkInput').value.split('\n');
+      const parsed = [];
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        const parts = line.includes('->') ? line.split('->') : line.split(',');
+        if (parts.length >= 2) {
+          const u = parts[0].trim();
+          const v = parts[1].trim();
+          if (u && v) parsed.push([u, v]);
+        }
+      }
+      state.dependencies = parsed;
+    }
+
+    function renderBuilderLists() {
+      const taskContainer = document.getElementById('taskListContainer');
+      const depContainer = document.getElementById('depListContainer');
+      const fromSel = document.getElementById('selectDepFrom');
+      const toSel = document.getElementById('selectDepTo');
+      const deptDatalist = document.getElementById('deptSuggestions');
+
+      const uniqueDepts = [...new Set(state.tasks.map(t => t.dept || `Solo(${t.id})`))];
+      document.getElementById('cardTaskCount').textContent = `${state.tasks.length} tasks • ${uniqueDepts.length} depts`;
+      document.getElementById('cardDepCount').textContent = `${state.dependencies.length} rules`;
+
+      const namedDepts = [...new Set(state.tasks.map(t => t.dept).filter(Boolean))];
+      deptDatalist.innerHTML = namedDepts.map(d => `<option value="${esc(d)}"></option>`).join('');
+
+      if (!state.tasks.length) {
+        taskContainer.innerHTML = '<div class="px-4 py-6 text-center text-xs text-zinc-500">No tasks added yet.</div>';
+      } else {
+        const visibleTasks = state.tasks.slice(0, 100);
+        let html = visibleTasks.map(t => {
+          const displayDept = t.dept || `Solo(${t.id})`;
+          return `
+            <div class="px-4 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-white/[0.03]">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="font-mono font-semibold text-white">${esc(t.id)}</span>
+                ${t.name ? `<span class="text-zinc-400 truncate">• ${esc(t.name)}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                <span class="px-2.5 py-0.5 rounded-full bg-white/5 text-zinc-300 border border-white/10 text-[10px] font-medium">${esc(displayDept)}</span>
+                <button onclick="removeTask('${esc(t.id).replace(/'/g, "\\'")}')" class="text-zinc-500 hover:text-rose-400 font-bold px-1" title="Remove">✕</button>
+              </div>
+            </div>`;
+        }).join('');
+        if (state.tasks.length > 100) {
+          html += `<div class="px-4 py-2.5 text-center text-[11px] text-zinc-400 bg-white/5">Showing 100 of ${state.tasks.length} tasks. Use Bulk mode to view all.</div>`;
+        }
+        taskContainer.innerHTML = html;
+      }
+
+      const prevFrom = fromSel.value;
+      const prevTo = toSel.value;
+      const optionsHtml = state.tasks.length
+        ? state.tasks.map(t => `<option value="${esc(t.id)}">${esc(t.id)}${t.dept ? ' (' + esc(t.dept) + ')' : ''}</option>`).join('')
+        : '<option value="">-- No tasks --</option>';
+      fromSel.innerHTML = optionsHtml;
+      toSel.innerHTML = optionsHtml;
+      if (state.tasks.some(t => t.id === prevFrom)) fromSel.value = prevFrom;
+      if (state.tasks.some(t => t.id === prevTo)) toSel.value = prevTo;
+      else if (state.tasks.length > 1) toSel.value = state.tasks[1].id;
+
+      if (!state.dependencies.length) {
+        depContainer.innerHTML = '<div class="px-4 py-6 text-center text-xs text-zinc-500">No prerequisite rules added yet.</div>';
+      } else {
+        const visibleDeps = state.dependencies.slice(0, 100);
+        let html = visibleDeps.map((d, i) => `
+          <div class="px-4 py-2.5 flex items-center justify-between text-xs font-mono hover:bg-white/[0.03]">
+            <div class="flex items-center gap-2.5">
+              <span class="text-white font-medium">${esc(d[0])}</span>
+              <span class="text-zinc-500">➔</span>
+              <span class="text-white font-medium">${esc(d[1])}</span>
+            </div>
+            <button onclick="removeDep(${i})" class="text-zinc-500 hover:text-rose-400 font-bold px-1" title="Remove">✕</button>
+          </div>`).join('');
+        if (state.dependencies.length > 100) {
+          html += `<div class="px-4 py-2.5 text-center text-[11px] text-zinc-400 bg-white/5">Showing 100 of ${state.dependencies.length} rules. Use Bulk mode to view all.</div>`;
+        }
+        depContainer.innerHTML = html;
+      }
+    }
+
+    async function computeSilently() {
+      if (!state.tasks.length) {
+        lastResult = null;
+        isDirty = false;
+        return null;
+      }
+
+      const payload = {
+        tasks: state.tasks.map(t => ({ id: t.id, dept: t.dept })),
+        dependencies: state.dependencies
+      };
+
+      try {
+        const res = await fetch('/api/solve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        lastResult = await res.json();
+        isDirty = false;
+        return lastResult;
+      } catch (err) {
+        document.getElementById('reasonText').textContent = 'Solver request failed — check that Flask is running.';
+        return null;
+      }
+    }
+
+    function renderRevealedResult(data, tabBlocked = false) {
+      const badge = document.getElementById('statusBadge');
+      const cardPill = document.getElementById('cardStatusPill');
+      const bentoLatency = document.getElementById('bentoLatency');
+      const bentoFlow = document.getElementById('bentoFlowPreview');
+      const reason = document.getElementById('reasonText');
+      const statsLine = document.getElementById('statsLine');
+      const deptFlow = document.getElementById('deptFlowText');
+      const container = document.getElementById('scheduleContainer');
+      const tbody = document.getElementById('scheduleTableBody');
+
+      deptColorMap = {};
+      statsLine.textContent = `${data.stats.total_tasks} tasks  •  ${data.stats.total_depts} departments  •  ${data.stats.total_deps} dependencies  •  ${data.stats.elapsed_ms} ms`;
+      bentoLatency.textContent = `${data.stats.elapsed_ms} ms`;
+      reason.textContent = data.reason;
+
+      const taskNameMap = {};
+      state.tasks.forEach(t => { taskNameMap[t.id] = t.name; });
+
+      const prereqMap = {};
+      (data.graph_data.links || []).forEach(link => {
+        if (!prereqMap[link.target]) prereqMap[link.target] = [];
+        prereqMap[link.target].push(link.source);
+      });
+
+      container.innerHTML = '';
+      tbody.innerHTML = '';
+
+      if (data.status === 'VALID') {
+        setTorusMood(false);
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40';
+        badge.textContent = '✓ VALID';
+        cardPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/15 border border-emerald-500/40 text-emerald-300';
+        cardPill.textContent = '✓ VALID';
+
+        const flowStr = data.dept_order.join('  ➔  ');
+        deptFlow.textContent = flowStr;
+        bentoFlow.textContent = flowStr;
+
+        let currentDept = null;
+        let blockDiv = null;
+
+        data.schedule.forEach((item, idx) => {
+          const color = getDeptColor(item.dept);
+
+          if (item.dept !== currentDept) {
+            if (currentDept !== null) {
+              const arrow = document.createElement('span');
+              arrow.className = 'text-zinc-600 font-bold text-xs select-none';
+              arrow.textContent = '➔';
+              container.appendChild(arrow);
+            }
+            currentDept = item.dept;
+            blockDiv = document.createElement('div');
+            blockDiv.className = 'flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl bg-black/60 border border-white/15';
+            const label = document.createElement('span');
+            label.className = 'text-[11px] font-bold uppercase tracking-wider mr-1.5';
+            label.style.color = color;
+            label.textContent = item.dept;
+            blockDiv.appendChild(label);
+            container.appendChild(blockDiv);
+          }
+
+          const chip = document.createElement('span');
+          chip.id = `sched-chip-${idx}`;
+          chip.className = 'px-2.5 py-0.5 rounded-md text-xs font-mono bg-white/5 text-zinc-100 border border-white/10 transition-all duration-200';
+          chip.textContent = `#${idx + 1} ${item.task}`;
+          blockDiv.appendChild(chip);
+
+          const tr = document.createElement('tr');
+          tr.id = `sched-row-${idx}`;
+          tr.className = 'hover:bg-white/[0.03] transition-colors';
+
+          const prereqs = prereqMap[item.task] || [];
+          const prereqHtml = prereqs.length
+            ? prereqs.map(p => `<span class="inline-block px-2 py-0.5 mr-1 mb-0.5 rounded bg-white/5 text-zinc-300 border border-white/10 text-[11px]">${esc(p)}</span>`).join('')
+            : '<span class="text-zinc-600">—</span>';
+
+          const taskLabel = taskNameMap[item.task]
+            ? `<span class="text-zinc-300 font-sans">${esc(taskNameMap[item.task])}</span>`
+            : '<span class="text-zinc-600">—</span>';
+
+          tr.innerHTML = `
+            <td class="py-3 px-6 text-zinc-500 font-semibold">#${idx + 1}</td>
+            <td class="py-3 px-4 text-white font-semibold">${esc(item.task)}</td>
+            <td class="py-3 px-4">${taskLabel}</td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium border" style="color:${color}; border-color:${color}44; background:${color}12;">
+                ${esc(item.dept)}
+              </span>
+            </td>
+            <td class="py-3 px-6">${prereqHtml}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } else {
+        setTorusMood(true);
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-500/40';
+        badge.textContent = '✕ IMPOSSIBLE';
+        cardPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-mono bg-rose-500/15 border border-rose-500/40 text-rose-300';
+        cardPill.textContent = '✕ IMPOSSIBLE';
+        deptFlow.textContent = '[ 404 • OPENED IN NEW TAB ]';
+        bentoFlow.textContent = 'IMPOSSIBLE — Error animation opened in a new tab.';
+
+        container.innerHTML = `
+          <div class="w-full px-4 py-3.5 rounded-xl bg-rose-950/25 border border-rose-500/30 flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-rose-200">
+            <span>${tabBlocked ? 'Popup blocked by browser — click to open the 404 animation tab.' : 'IMPOSSIBLE — 404 error animation opened in a new tab.'}</span>
+            <button type="button" onclick="openImpossibleErrorNewTab(lastResult ? lastResult.reason : '')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/20 text-[11px] font-semibold transition">
+              ↗ Open 404 Tab
+            </button>
+          </div>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-rose-300 font-medium">[ 404 ] IMPOSSIBLE — All task prerequisites and uninterrupted department blocks are not satisfied.</td></tr>`;
+      }
+    }
+
+    async function simulateSchedule() {
+      if (simTimer) {
+        stopSimulation();
+        return;
+      }
+
+      // Sync bulk edits if currently editing in bulk mode
+      if (taskMode === 'bulk') parseTasksBulkIntoState();
+      if (depMode === 'bulk') parseDepsBulkIntoState();
+      renderBuilderLists();
+
+      if (!state.tasks.length) {
+        resetOutputEmpty();
+        return;
+      }
+
+      // If lastResult is already fresh from background solve, we can open the new tab synchronously (never popup-blocked)
+      if (!lastResult || isDirty) {
+        await computeSilently();
+      }
+      if (!lastResult) return;
+
+      scheduleRevealed = true;
+
+      if (lastResult.status !== 'VALID' || !lastResult.schedule.length) {
+        const opened = openImpossibleErrorNewTab(lastResult.reason);
+        renderRevealedResult(lastResult, !opened);
+        return;
+      }
+
+      renderRevealedResult(lastResult, false);
+
+      const btn = document.getElementById('simBtn');
+      const bentoSimLabel = document.getElementById('bentoSimLabel');
+      if (btn) btn.textContent = '■ Stop';
+      if (bentoSimLabel) bentoSimLabel.textContent = '■ Running...';
+
+      document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      let step = 0;
+      const total = lastResult.schedule.length;
+
+      simTimer = setInterval(() => {
+        document.querySelectorAll('.active-sim-chip').forEach(el => el.classList.remove('active-sim-chip'));
+        document.querySelectorAll('.active-sim-row').forEach(el => el.classList.remove('active-sim-row'));
+
+        if (step >= total) { stopSimulation(); return; }
+
+        const chip = document.getElementById(`sched-chip-${step}`);
+        const row = document.getElementById(`sched-row-${step}`);
+        if (chip) { chip.classList.add('active-sim-chip'); chip.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        if (row) { row.classList.add('active-sim-row'); row.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        step++;
+      }, 600);
+    }
+
+    function stopSimulation() {
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      document.querySelectorAll('.active-sim-chip').forEach(el => el.classList.remove('active-sim-chip'));
+      document.querySelectorAll('.active-sim-row').forEach(el => el.classList.remove('active-sim-row'));
+      const btn = document.getElementById('simBtn');
+      const bentoSimLabel = document.getElementById('bentoSimLabel');
+      if (btn) btn.textContent = '▶ Simulate';
+      if (bentoSimLabel) bentoSimLabel.textContent = '▶ Play Order';
+    }
+
+    function copyScheduleReport(e) {
+      if (!lastResult || !scheduleRevealed) return;
+      const lines = [
+        `TopoFest Schedule Report (${lastResult.status})`,
+        lastResult.reason,
+        lastResult.status === 'VALID'
+          ? 'Order: ' + lastResult.schedule.map(s => `${s.task} [${s.dept}]`).join(' -> ')
+          : 'Schedule: IMPOSSIBLE — All task prerequisites and uninterrupted department blocks are not satisfied.'
+      ];
+      navigator.clipboard.writeText(lines.join('\n'));
+      const btn = e.target;
+      const orig = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => (btn.textContent = orig), 1200);
+    }
+
+    init();
+  </script>
+</body>
+</html>
